@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KITA PDCA Board</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .task-item { transition: all 0.25s ease; }
+    .task-item.dragging { opacity: 0.4; }
+    .divider-item { opacity: 0.9; }
+    .history-mode-border { border: 4px solid #F59E0B; background-color: #FFFBEB; }
+    .btn-disabled { opacity: 0.4; pointer-events: none; filter: grayscale(100%); }
+    .history-row { display: flex; align-items: center; justify-content: space-between; white-space: nowrap; flex-wrap: nowrap; }
+    #loadingOverlay { backdrop-filter: blur(2px); }
+  </style>
+</head>
+<body class="bg-gray-50 text-gray-900 min-h-screen relative flex flex-col">
+  
+  <div id="loadingOverlay" class="fixed inset-0 bg-white bg-opacity-70 flex justify-center items-center z-[60] hidden">
+    <div class="animate-spin h-10 w-10 border-4 border-blue-600 border-t-transparent rounded-full"></div>
+  </div>
+
+  <div id="authScreen" class="fixed inset-0 bg-blue-600 flex justify-center items-center text-white z-50">
+    <div class="bg-white text-gray-800 w-80 p-6 rounded-2xl shadow-xl space-y-4">
+      <h2 class="text-xl font-bold text-center">ログイン</h2>
+      <input id="authEmail" type="email" placeholder="メールアドレス" class="w-full border px-3 py-2 rounded" />
+      <input id="authPassword" type="password" placeholder="パスワード（6文字以上）" class="w-full border px-3 py-2 rounded" />
+      <div id="authError" class="text-red-500 text-sm h-5 text-center font-bold"></div>
+      <button id="loginBtn" class="w-full bg-blue-600 hover:bg-blue-500 text-white py-2 rounded-xl font-bold transition">ログイン</button>
+      <button id="registerBtn" class="w-full bg-gray-300 hover:bg-gray-400 text-gray-800 py-2 rounded-xl font-bold transition">新規登録</button>
+    </div>
+  </div>
+
+  <div id="registerModal" class="hidden fixed inset-0 bg-black bg-opacity-40 justify-center items-center z-50">
+    <div class="bg-white p-6 rounded-xl shadow-xl w-80 space-y-4">
+      <h2 class="text-lg font-bold text-center">新規登録</h2>
+      <input id="regName" type="text" placeholder="ユーザー名" class="w-full border px-3 py-2 rounded" />
+      <input id="regEmail" type="email" placeholder="メールアドレス" class="w-full border px-3 py-2 rounded" />
+      <input id="regPassword" type="password" placeholder="パスワード（6文字以上）" class="w-full border px-3 py-2 rounded" />
+      <input id="regGoal" type="text" placeholder="目標（任意）" class="w-full border px-3 py-2 rounded" />
+      <div id="regError" class="text-red-500 text-sm h-5 text-center font-bold"></div>
+      <div class="flex justify-end gap-2">
+        <button id="closeRegModal" class="px-3 py-1 bg-gray-300 rounded">キャンセル</button>
+        <button id="submitRegister" class="px-3 py-1 bg-blue-600 text-white rounded">登録</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="commonHeader" class="hidden bg-blue-600 text-white pt-4 pb-4 shadow-lg flex-shrink-0 z-40 relative">
+    <div id="historyModeBar" class="hidden absolute top-0 left-0 w-full bg-yellow-500 text-white py-1 text-center text-sm font-bold shadow-sm">
+        ⚠️ 過去(<span id="editingHistoryDate"></span>)のデータを編集中 
+        <button id="exitHistoryModeBtn" class="ml-2 bg-white text-yellow-600 text-xs px-2 py-0.5 rounded shadow hover:bg-gray-100">保存せず戻る</button>
+    </div>
+    <div class="max-w-7xl mx-auto flex flex-col items-center px-4 gap-3 mt-2">
+        <div class="text-center w-full relative">
+            <div class="flex items-center justify-center gap-3 mb-2 flex-wrap">
+                <span id="cycleCountWrapper" class="bg-blue-700 hover:bg-blue-500 px-3 py-1 rounded cursor-pointer text-sm font-mono border border-blue-400 select-none transition" title="クリックして回数を編集">
+                    第<span id="cycleCountDisplay">--</span>回
+                </span>
+                <div class="relative group">
+                    <span id="targetDateDisplay" class="bg-blue-700 hover:bg-blue-500 px-3 py-1 rounded cursor-pointer text-sm font-mono border border-blue-400 select-none flex items-center gap-1 transition" title="クリックして日付を変更">
+                        📅 <span id="dateText">----/--/--</span>
+                    </span>
+                    <input type="date" id="targetDateInput" class="absolute top-0 left-0 w-full h-full opacity-0 cursor-pointer" />
+                </div>
+                <span class="text-blue-200 text-sm">PDCAサイクル</span>
+            </div>
+            <div class="font-semibold text-xl md:text-3xl mt-1 px-8">
+                <span id="userNameDisplay"></span>さんの目標：<span id="goalText">（読み込み中...）</span>
+            </div>
+            <button id="openSettingsBtn" class="absolute top-0 right-0 bg-blue-500 hover:bg-blue-400 text-white p-2 rounded-full shadow transition border border-blue-300" title="設定メニューを開く">⚙️ 設定</button>
+        </div>
+        <div class="w-full overflow-x-auto pb-1 mt-2">
+            <div class="flex flex-nowrap md:flex-wrap justify-center gap-2 md:gap-4 text-sm font-bold min-w-max px-2">
+                <button id="navTopBtn" class="bg-white text-blue-600 px-4 py-2 rounded-full shadow hover:bg-blue-50 transition border border-blue-100 flex items-center gap-1">🏠 トップに戻る</button>
+                <button id="navViewTaskBtn" class="bg-white text-blue-600 px-4 py-2 rounded-full shadow hover:bg-blue-50 transition border border-blue-100 flex items-center gap-1">📋 タスクを見る</button>
+                <button id="navCreatePDCABtn" class="bg-orange-500 text-white px-4 py-2 rounded-full shadow hover:bg-orange-400 transition border border-orange-400 flex items-center gap-1">✨ PDCAを作る</button>
+                <button id="navHistoryBtn" class="bg-green-600 text-white px-4 py-2 rounded-full shadow hover:bg-green-500 transition border border-green-400 flex items-center gap-1">📂 PDCAを編集する</button>
+            </div>
+        </div>
+    </div>
+  </div>
+
+  <div id="settingsModal" class="fixed inset-0 bg-black bg-opacity-50 hidden justify-center items-center z-50">
+    <div class="bg-white p-6 rounded-2xl shadow-2xl w-80 space-y-4">
+      <h2 class="text-xl font-bold text-center border-b pb-3 text-gray-800">⚙️ 設定メニュー</h2>
+      <div class="flex flex-col gap-3">
+        <button id="settingEditName" class="bg-blue-50 hover:bg-blue-100 text-blue-800 py-3 rounded-xl font-bold transition flex items-center justify-center gap-2 border border-blue-100">👤 名前を変更する</button>
+        <button id="settingEditGoal" class="bg-blue-50 hover:bg-blue-100 text-blue-800 py-3 rounded-xl font-bold transition flex items-center justify-center gap-2 border border-blue-100">🎯 目標を編集する</button>
+        <button id="settingExport" class="bg-gray-100 hover:bg-gray-200 text-gray-800 py-3 rounded-xl font-bold transition flex items-center justify-center gap-2 border border-gray-200">📄 全データをテキスト出力</button>
+        <div class="border-t pt-2 mt-2">
+            <button id="settingLogout" class="w-full bg-red-50 hover:bg-red-100 text-red-600 py-3 rounded-xl font-bold transition border border-red-100">ログアウト</button>
+        </div>
+      </div>
+      <div class="text-center pt-2"><button id="closeSettingsModal" class="text-gray-500 hover:text-gray-800 underline text-sm">閉じる</button></div>
+    </div>
+  </div>
+
+  <div id="mainScreen" class="hidden flex-grow pb-40 transition-all duration-300">
+    <div class="pt-6 px-2 md:px-0">
+        <div class="max-w-6xl mx-auto flex justify-end px-4 mb-2">
+            <label class="flex items-center cursor-pointer space-x-2 bg-white px-4 py-2 rounded-full shadow border text-sm text-gray-700 hover:bg-gray-50 select-none">
+                <input type="checkbox" id="togglePDCAMode" class="form-checkbox text-blue-600 h-5 w-5 cursor-pointer">
+                <span>📝 計画モード（全項目表示）</span>
+            </label>
+        </div>
+        <div id="pdcaGrid" class="max-w-3xl mx-auto grid grid-cols-1 gap-6 transition-all duration-300">
+            <div id="issueColumn" class="hidden bg-white shadow-xl rounded-2xl p-6 space-y-4 border-t-4 border-blue-500">
+                <h2 class="text-xl font-bold text-center">課題</h2>
+                <div class="flex gap-2">
+                    <input id="taskInput" type="text" placeholder="課題を入力" class="flex-1 px-3 py-2 border rounded-xl shadow-sm" />
+                    <button id="addBtn" class="px-3 py-2 bg-blue-600 text-white rounded-xl font-bold">追加</button>
+                </div>
+                <ul id="taskList" class="space-y-2"></ul>
+            </div>
+            <div id="solutionColumn" class="hidden bg-white shadow-xl rounded-2xl p-6 space-y-4 border-t-4 border-green-500">
+                <h2 class="text-xl font-bold text-center">解決策</h2>
+                <div class="flex gap-2">
+                    <input id="solutionInput" type="text" placeholder="解決策を入力" class="flex-1 px-3 py-2 border rounded-xl shadow-sm" />
+                    <button id="addSolutionBtn" class="px-3 py-2 bg-blue-600 text-white rounded-xl font-bold">追加</button>
+                </div>
+                <ul id="solutionList" class="space-y-2"></ul>
+            </div>
+            <div id="actionColumn" class="bg-white shadow-xl rounded-2xl p-6 space-y-4 border-t-4 border-orange-500">
+                <h2 class="text-xl font-bold text-center text-orange-600">今やるべきタスク</h2>
+                <div class="text-center mb-2">
+                    <button id="showTaskInputBtn" class="text-sm text-gray-500 hover:text-orange-600 underline">＋ タスクを追加する</button>
+                </div>
+                <div id="actionInputArea" class="hidden flex gap-2 mb-4">
+                    <input id="taskActionInput" type="text" placeholder="タスクを入力" class="flex-1 px-3 py-2 border rounded-xl shadow-sm" />
+                    <button id="addTaskActionBtn" class="px-3 py-2 bg-blue-600 text-white rounded-xl font-bold">追加</button>
+                </div>
+                <ul id="taskActionList" class="space-y-2 min-h-[100px]"></ul>
+            </div>
+        </div>
+        <div class="max-w-2xl mx-auto mt-10 px-4 space-y-4">
+            <button id="saveNewHistoryBtn" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xl py-4 rounded-2xl shadow-lg transform transition hover:scale-105 btn-disabled">現在のPDCAを履歴に保存する</button>
+            <div id="historyActionBtns" class="hidden flex flex-col gap-4">
+                <button id="updateHistoryBtn" class="w-full bg-yellow-500 hover:bg-yellow-400 text-white font-bold text-xl py-4 rounded-2xl shadow-lg">🔄 編集中の履歴を上書き保存する</button>
+            </div>
+        </div>
+        <div class="text-center mt-12 mb-8 py-4">
+            <button onclick="window.scrollTo({top: 0, behavior: 'smooth'});" class="bg-white border border-gray-300 text-gray-600 px-8 py-3 rounded-full hover:bg-gray-100 font-bold shadow-md transition">▲ ページトップへ戻る</button>
+        </div>
+    </div>
+  </div>
+
+  <div id="historyScreen" class="hidden flex-grow bg-gray-50 p-4 md:p-10">
+    <div class="max-w-5xl mx-auto space-y-6">
+        <div class="flex flex-col md:flex-row justify-between items-center gap-4 mb-6">
+            <h2 class="text-2xl font-bold text-gray-800">📂 PDCA履歴一覧</h2>
+            <button id="backToMainBtn" class="bg-gray-600 hover:bg-gray-500 text-white px-6 py-3 rounded-xl shadow-lg font-bold w-full md:w-auto">◀ トップページに戻る</button>
+        </div>
+        <div class="bg-white rounded-2xl shadow-lg overflow-hidden border border-gray-200">
+            <ul id="historyListContainer" class="divide-y divide-gray-200">
+                <li class="p-6 text-center text-gray-500">履歴を読み込んでいます...</li>
+            </ul>
+        </div>
+    </div>
+  </div>
+
+  <div id="goalModal" class="fixed inset-0 bg-black bg-opacity-40 hidden justify-center items-center z-50">
+    <div class="bg-white p-6 rounded-xl shadow-xl w-80 space-y-4">
+      <h2 class="text-lg font-bold">目標を編集</h2>
+      <input id="goalInput" type="text" placeholder="目標を入力" class="w-full border px-3 py-2 rounded" />
+      <input id="goalDeadlineInput" type="date" class="w-full border px-3 py-2 rounded" />
+      <div class="flex justify-end gap-2">
+        <button id="closeGoalModal" class="px-3 py-1 bg-gray-300 rounded">キャンセル</button>
+        <button id="saveGoalModal" class="px-3 py-1 bg-blue-600 text-white rounded">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="userNameModal" class="fixed inset-0 bg-black bg-opacity-40 hidden justify-center items-center z-50">
+    <div class="bg-white p-6 rounded-xl shadow-xl w-80 space-y-4">
+      <h2 class="text-lg font-bold">ユーザー名を変更</h2>
+      <input id="userNameInput" type="text" class="w-full border px-3 py-2 rounded" />
+      <div id="userNameError" class="text-red-500 text-sm h-5"></div>
+      <div class="flex justify-end gap-2">
+        <button id="closeUserNameModal" class="px-3 py-1 bg-gray-300 rounded">キャンセル</button>
+        <button id="saveUserNameModal" class="px-3 py-1 bg-blue-600 text-white rounded">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="itemModal" class="fixed inset-0 bg-black bg-opacity-40 hidden justify-center items-center z-50">
+    <div class="bg-white p-6 rounded-xl shadow-xl w-80 space-y-4">
+      <h2 class="text-lg font-bold">項目を編集</h2>
+      <input id="itemInput" type="text" class="w-full border px-3 py-2 rounded" />
+      <div class="flex justify-end gap-2">
+        <button id="closeItemModal" class="px-3 py-1 bg-gray-300 rounded">キャンセル</button>
+        <button id="saveItemModal" class="px-3 py-1 bg-blue-600 text-white rounded">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <button onclick="window.scrollTo({top: 0, behavior: 'smooth'});" class="fixed bottom-6 right-6 bg-gray-800 text-white p-4 rounded-full shadow-2xl hover:bg-gray-700 z-50 transition opacity-90 hover:opacity-100 flex items-center justify-center w-12 h-12 text-xl font-bold" title="トップへ戻る">▲</button>
+
+  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
+
+  <script>
+    window.onerror = function(msg, url, line) { console.error("Err: " + msg); };
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyAFQSryaT2ZE6w4KT5hF6AJ1AaRKrCgeXs",
+      authDomain: "kita-pdca.firebaseapp.com",
+      projectId: "kita-pdca",
+      storageBucket: "kita-pdca.firebasestorage.app",
+      messagingSenderId: "1033612750220",
+      appId: "1:1033612750220:web:0f0de4dff7e97e0a2cbaa9",
+      measurementId: "G-KD7QRX4JDG"
+    };
+
+    firebase.initializeApp(firebaseConfig);
+    const auth = firebase.auth();
+    const db = firebase.firestore();
+
+    const getEl = (id) => document.getElementById(id);
+    const loadingOverlay = getEl("loadingOverlay");
+    const authScreen = getEl("authScreen"), commonHeader = getEl("commonHeader"), mainScreen = getEl("mainScreen"), historyScreen = getEl("historyScreen");
+    const loginBtn = getEl("loginBtn"), registerBtn = getEl("registerBtn"), authEmail = getEl("authEmail"), authPassword = getEl("authPassword"), authError = getEl("authError"), registerModal = getEl("registerModal"), closeRegModal = getEl("closeRegModal"), submitRegister = getEl("submitRegister");
+    const navTopBtn = getEl("navTopBtn"), navViewTaskBtn = getEl("navViewTaskBtn"), navCreatePDCABtn = getEl("navCreatePDCABtn"), navHistoryBtn = getEl("navHistoryBtn"), backToMainBtn = getEl("backToMainBtn");
+    const openSettingsBtn = getEl("openSettingsBtn"), settingsModal = getEl("settingsModal"), closeSettingsModal = getEl("closeSettingsModal"), settingEditName = getEl("settingEditName"), settingEditGoal = getEl("settingEditGoal"), settingExport = getEl("settingExport"), settingLogout = getEl("settingLogout");
+    const goalText = getEl("goalText"), userNameDisplay = getEl("userNameDisplay"), cycleCountWrapper = getEl("cycleCountWrapper"), cycleCountDisplay = getEl("cycleCountDisplay"), dateText = getEl("dateText"), targetDateInput = getEl("targetDateInput"), togglePDCAMode = getEl("togglePDCAMode");
+    const pdcaGrid = getEl("pdcaGrid"), issueColumn = getEl("issueColumn"), solutionColumn = getEl("solutionColumn"), actionColumn = getEl("actionColumn");
+    const taskList = getEl("taskList"), solutionList = getEl("solutionList"), taskActionList = getEl("taskActionList");
+    const taskInput = getEl("taskInput"), solutionInput = getEl("solutionInput"), taskActionInput = getEl("taskActionInput"), addBtn = getEl("addBtn"), addSolutionBtn = getEl("addSolutionBtn"), addTaskActionBtn = getEl("addTaskActionBtn");
+    const actionInputArea = getEl("actionInputArea"), showTaskInputBtn = getEl("showTaskInputBtn");
+    const saveNewHistoryBtn = getEl("saveNewHistoryBtn"), updateHistoryBtn = getEl("updateHistoryBtn"), historyActionBtns = getEl("historyActionBtns"), historyListContainer = getEl("historyListContainer");
+    const historyModeBar = getEl("historyModeBar"), editingHistoryDate = getEl("editingHistoryDate"), exitHistoryModeBtn = getEl("exitHistoryModeBtn");
+    const goalModal = getEl("goalModal"), goalInput = getEl("goalInput"), goalDeadlineInput = getEl("goalDeadlineInput"), saveGoalModal = getEl("saveGoalModal"), closeGoalModal = getEl("closeGoalModal");
+    const userNameModal = getEl("userNameModal"), userNameInput = getEl("userNameInput"), saveUserNameModal = getEl("saveUserNameModal"), closeUserNameModal = getEl("closeUserNameModal");
+    const itemModal = getEl("itemModal"), itemInput = getEl("itemInput"), saveItemModal = getEl("saveItemModal"), closeItemModal = getEl("closeItemModal");
+
+    let editItemTarget = null, draggingItem = null, currentCycleCount = 1, currentEditingHistoryId = null;
+
+    function showLoading(show) { if(loadingOverlay) loadingOverlay.classList.toggle("hidden", !show); }
+    function isValidEmail(email) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email); }
+    function validateAuthInputs() {
+      const email = authEmail.value.trim(), password = authPassword.value;
+      if (!email || !isValidEmail(email)) { authError.textContent = "メール形式を確認してください"; return false; }
+      if (!password || password.length < 6) { authError.textContent = "パスワードは6文字以上です"; return false; }
+      authError.textContent = ""; return true;
+    }
+
+    if(loginBtn) loginBtn.onclick = () => { if (!validateAuthInputs()) return; showLoading(true); auth.signInWithEmailAndPassword(authEmail.value.trim(), authPassword.value).catch(e => { authError.textContent = "ログイン失敗: " + e.message; showLoading(false); }); };
+    if(registerBtn) registerBtn.onclick = () => { getEl("regName").value = ""; getEl("regEmail").value = authEmail.value.trim(); registerModal.classList.remove("hidden"); };
+    if(closeRegModal) closeRegModal.onclick = () => registerModal.classList.add("hidden");
+    if(submitRegister) submitRegister.onclick = () => {
+      const name = getEl("regName").value.trim(), email = getEl("regEmail").value.trim(), pass = getEl("regPassword").value, goal = getEl("regGoal").value.trim();
+      if (!name || !email || !pass) { getEl("regError").textContent = "必須項目を入力してください"; return; }
+      showLoading(true);
+      auth.createUserWithEmailAndPassword(email, pass).then(cred => cred.user.updateProfile({ displayName: name }).then(() => db.collection("users").doc(cred.user.uid).set({ goal: goal, tasks: [], solutions: [], actions: [], cycleCount: 1, targetDate: getTodayStr(), createdAt: firebase.firestore.FieldValue.serverTimestamp(), updatedAt: firebase.firestore.FieldValue.serverTimestamp() }))).then(() => registerModal.classList.add("hidden")).catch(e => { getEl("regError").textContent = "登録失敗: " + e.message; showLoading(false); });
+    };
+
+    auth.onAuthStateChanged(user => { showLoading(false); if (user) { userNameDisplay.textContent = user.displayName || "ユーザー"; authScreen.classList.add("hidden"); commonHeader.classList.remove("hidden"); showMainScreen(true); loadDrafts(); } else { authScreen.classList.remove("hidden"); commonHeader.classList.add("hidden"); mainScreen.classList.add("hidden"); historyScreen.classList.add("hidden"); } });
+
+    function getTodayStr() { return new Date().toISOString().slice(0, 10); }
+    function showMainScreen(forceReload = false) {
+      mainScreen.classList.remove("hidden"); historyScreen.classList.add("hidden");
+      if (forceReload || !currentEditingHistoryId) { exitHistoryMode(); if(auth.currentUser) loadFromCloud(auth.currentUser.uid); }
+      window.scrollTo(0, 0);
+    }
+    function showHistoryScreen() { mainScreen.classList.add("hidden"); historyScreen.classList.remove("hidden"); loadHistoryList(); window.scrollTo(0, 0); }
+    function loadFromCloud(uid) {
+      showLoading(true);
+      db.collection("users").doc(uid).get().then(snap => {
+        if (!snap.exists) {
+          const dummy = { goal: "初期目標", tasks: [], solutions: [], actions: [], cycleCount: 1, targetDate: getTodayStr() };
+          updateBoardUI(dummy); db.collection("users").doc(uid).set({ ...dummy, createdAt: firebase.firestore.FieldValue.serverTimestamp() });
+        } else { updateBoardUI(snap.data()); }
+        showLoading(false);
+      }).catch(e => { console.error(e); showLoading(false); });
+    }
+    function updateBoardUI(data) {
+      goalText.textContent = data.goal || "（未設定）";
+      currentCycleCount = data.cycleCount || 1; cycleCountDisplay.textContent = currentCycleCount;
+      const d = data.targetDate || getTodayStr(); dateText.textContent = d; targetDateInput.value = d;
+      taskList.innerHTML = ""; solutionList.innerHTML = ""; taskActionList.innerHTML = "";
+      restoreList(data.tasks, taskList); restoreList(data.solutions, solutionList); restoreList(data.actions, taskActionList);
+      resetDirty();
+    }
+    function saveToCloud() {
+      if (currentEditingHistoryId || !auth.currentUser) return;
+      db.collection("users").doc(auth.currentUser.uid).set({
+        goal: goalText.textContent, cycleCount: currentCycleCount, targetDate: targetDateInput.value,
+        tasks: getList(taskList), solutions: getList(solutionList), actions: getList(taskActionList),
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+      }, { merge: true });
+    }
+    function markDirty() { if (!currentEditingHistoryId) saveNewHistoryBtn.classList.remove("btn-disabled"); }
+    function resetDirty() { saveNewHistoryBtn.classList.add("btn-disabled"); }
+
+    const draftKeys = { task: "draft_task", solution: "draft_solution", action: "draft_action" };
+    if(taskInput) taskInput.oninput = (e) => localStorage.setItem(draftKeys.task, e.target.value);
+    if(solutionInput) solutionInput.oninput = (e) => localStorage.setItem(draftKeys.solution, e.target.value);
+    if(taskActionInput) taskActionInput.oninput = (e) => localStorage.setItem(draftKeys.action, e.target.value);
+    function loadDrafts() { if(localStorage.getItem(draftKeys.task)) taskInput.value = localStorage.getItem(draftKeys.task); if(localStorage.getItem(draftKeys.solution)) solutionInput.value = localStorage.getItem(draftKeys.solution); if(localStorage.getItem(draftKeys.action)) taskActionInput.value = localStorage.getItem(draftKeys.action); }
+    function clearAllDrafts() { localStorage.removeItem(draftKeys.task); localStorage.removeItem(draftKeys.solution); localStorage.removeItem(draftKeys.action); taskInput.value = ""; solutionInput.value = ""; taskActionInput.value = ""; }
+
+    if(navTopBtn) navTopBtn.onclick = () => showMainScreen(true);
+    if(navViewTaskBtn) navViewTaskBtn.onclick = () => showMainScreen(true);
+    if(navHistoryBtn) navHistoryBtn.onclick = showHistoryScreen;
+    if(backToMainBtn) backToMainBtn.onclick = () => showMainScreen(false);
+
+    if(navCreatePDCABtn) navCreatePDCABtn.onclick = async () => {
+      if(!confirm("リセットして新規PDCAを開始しますか？")) return;
+      showLoading(true);
+      const snap = await db.collection("users").doc(auth.currentUser.uid).collection("history").get();
+      const nextCount = snap.size + 1;
+      exitHistoryMode(); showMainScreen(false); clearAllDrafts();
+      togglePDCAMode.checked = true; togglePDCAMode.dispatchEvent(new Event('change'));
+      const emptyData = { goal: goalText.textContent, tasks: [], solutions: [], actions: [], cycleCount: nextCount, targetDate: getTodayStr(), createdAt: firebase.firestore.FieldValue.serverTimestamp() };
+      updateBoardUI(emptyData); saveToCloud();
+      // 新規作成時も履歴に即保存するかは好みですが、ここでは「作成」ボタンなのでMainのみにします。
+      // もしここでも履歴に残したい場合は、以下の行を有効化してください
+      // await db.collection("users").doc(auth.currentUser.uid).collection("history").add(emptyData);
+      
+      showLoading(false); alert(`第${nextCount}回 開始！`);
+    };
+
+    if(togglePDCAMode) togglePDCAMode.onchange = function() {
+      if (this.checked) {
+        pdcaGrid.classList.replace("max-w-3xl", "max-w-6xl"); pdcaGrid.classList.replace("grid-cols-1", "md:grid-cols-3");
+        issueColumn.classList.remove("hidden"); solutionColumn.classList.remove("hidden");
+        actionInputArea.classList.remove("hidden"); showTaskInputBtn.classList.add("hidden");
+      } else {
+        pdcaGrid.classList.replace("max-w-6xl", "max-w-3xl"); pdcaGrid.classList.replace("md:grid-cols-3", "grid-cols-1");
+        issueColumn.classList.add("hidden"); solutionColumn.classList.add("hidden");
+        actionInputArea.classList.add("hidden"); showTaskInputBtn.classList.remove("hidden");
+      }
+    };
+    if(showTaskInputBtn) showTaskInputBtn.onclick = () => { actionInputArea.classList.toggle("hidden"); if(!actionInputArea.classList.contains("hidden")) taskActionInput.focus(); };
+
+    if(openSettingsBtn) openSettingsBtn.onclick = () => settingsModal.classList.remove("hidden");
+    if(closeSettingsModal) closeSettingsModal.onclick = () => settingsModal.classList.add("hidden");
+    if(settingEditName) settingEditName.onclick = () => { settingsModal.classList.add("hidden"); userNameInput.value = auth.currentUser.displayName || ""; userNameModal.classList.remove("hidden"); };
+    if(settingEditGoal) settingEditGoal.onclick = () => { settingsModal.classList.add("hidden"); goalInput.value = goalText.textContent; goalModal.classList.remove("hidden"); };
+    if(settingExport) settingExport.onclick = () => { settingsModal.classList.add("hidden"); exportAllData(); };
+    if(settingLogout) settingLogout.onclick = () => { auth.signOut(); settingsModal.classList.add("hidden"); };
+    if(saveGoalModal) saveGoalModal.onclick = () => { goalText.textContent = goalInput.value.trim() || "（未設定）"; goalModal.classList.add("hidden"); saveToCloud(); markDirty(); };
+    if(saveUserNameModal) saveUserNameModal.onclick = () => auth.currentUser.updateProfile({ displayName: userNameInput.value.trim() }).then(() => { userNameDisplay.textContent = userNameInput.value.trim(); userNameModal.classList.add("hidden"); });
+    if(saveItemModal) saveItemModal.onclick = () => { if(editItemTarget) editItemTarget.textContent = itemInput.value; itemModal.classList.add("hidden"); saveToCloud(); markDirty(); };
+    if(targetDateInput) targetDateInput.onchange = function() { if(this.value) { dateText.textContent = this.value; saveToCloud(); markDirty(); } };
+    if(cycleCountWrapper) cycleCountWrapper.onclick = () => { const input = prompt("回数入力", currentCycleCount); if(input && !isNaN(input)) { currentCycleCount = parseInt(input); cycleCountDisplay.textContent = currentCycleCount; saveToCloud(); markDirty(); } };
+
+    function getList(ul) { return Array.from(ul.querySelectorAll("li")).map(li => li.classList.contains("divider-item") ? "<<DIVIDER>>" : li.querySelector(".text").textContent); }
+    function restoreList(arr, ul) {
+      let clean = []; if(arr) arr.forEach(t => { if(t && t!=='<>' && t!=='') clean.push(t.includes("<<DIVIDER>>") ? "<<DIVIDER>>" : t); });
+      if(!clean.includes("<<DIVIDER>>")) clean.push("<<DIVIDER>>");
+      clean.forEach(t => ul.appendChild(createListItem(t)));
+    }
+    function createBtn(label, fn) { const b = document.createElement("button"); b.textContent = label; b.className = "px-2 py-1 bg-white border rounded shadow hover:bg-gray-50 text-xs"; b.onclick = fn; return b; }
+    function createListItem(text) {
+      const isDivider = (text === "<<DIVIDER>>"), li = document.createElement("li"); li.draggable = true;
+      if (isDivider) {
+        li.className = "task-item mb-2 mt-2 cursor-move divider-item";
+        li.innerHTML = `<div class="border-2 border-dashed border-red-300 bg-red-50 text-red-500 text-xs font-bold text-center py-1 rounded select-none">⬆ 優先 / 通常 ⬇</div>`;
+      } else {
+        li.className = "task-item bg-gray-100 p-3 rounded flex justify-between items-center mb-2";
+        const span = document.createElement("span"); span.textContent = text; span.className = "text flex-1 break-all";
+        const btns = document.createElement("div"); btns.className = "flex gap-1 ml-2 shrink-0";
+        btns.appendChild(createBtn("▲", () => { if(li.previousElementSibling) li.previousElementSibling.before(li); saveToCloud(); markDirty(); }));
+        btns.appendChild(createBtn("▼", () => { if(li.nextElementSibling) li.nextElementSibling.after(li); saveToCloud(); markDirty(); }));
+        btns.appendChild(createBtn("✏️", () => { editItemTarget = span; itemInput.value = span.textContent; itemModal.classList.remove("hidden"); markDirty(); }));
+        btns.appendChild(createBtn("🗑", () => { if(confirm("削除？")) { li.remove(); saveToCloud(); markDirty(); } }));
+        li.appendChild(span); li.appendChild(btns);
+      }
+      li.ondragstart = (e) => { draggingItem = li; li.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; setTimeout(() => li.style.opacity = '0.5', 0); };
+      li.ondragend = () => { draggingItem = null; li.classList.remove("dragging"); li.style.opacity = '1'; saveToCloud(); markDirty(); };
+      return li;
+    }
+    function enableListDnD(ul) {
+      ul.ondragover = (e) => { e.preventDefault(); const after = getDragAfterElement(ul, e.clientY); if(!draggingItem) return; if(after == null) ul.appendChild(draggingItem); else ul.insertBefore(draggingItem, after); };
+      ul.ondrop = (e) => { e.preventDefault(); saveToCloud(); markDirty(); };
+    }
+    function getDragAfterElement(container, y) {
+      const els = Array.from(container.querySelectorAll(".task-item:not(.dragging)"));
+      return els.reduce((closest, child) => { const box = child.getBoundingClientRect(); const offset = y - box.top - box.height / 2; return (offset < 0 && offset > closest.offset) ? { offset: offset, element: child } : closest; }, { offset: Number.NEGATIVE_INFINITY }).element;
+    }
+
+    if(addBtn) addBtn.onclick = () => { if(!taskInput.value) return; taskList.appendChild(createListItem(taskInput.value)); enableListDnD(taskList); taskInput.value=""; saveToCloud(); markDirty(); };
+    if(addSolutionBtn) addSolutionBtn.onclick = () => { if(!solutionInput.value) return; solutionList.appendChild(createListItem(solutionInput.value)); enableListDnD(solutionList); solutionInput.value=""; saveToCloud(); markDirty(); };
+    if(addTaskActionBtn) addTaskActionBtn.onclick = () => { if(!taskActionInput.value) return; taskActionList.appendChild(createListItem(taskActionInput.value)); enableListDnD(taskActionList); taskActionInput.value=""; saveToCloud(); markDirty(); };
+
+    function loadHistoryList() {
+      const user = auth.currentUser; if (!user) return;
+      historyListContainer.innerHTML = "<li class='p-4 text-center'>読み込み中...</li>";
+      db.collection("users").doc(user.uid).collection("history").orderBy("createdAt", "desc").get().then(snapshot => {
+        historyListContainer.innerHTML = "";
+        if (snapshot.empty) { historyListContainer.innerHTML = "<li class='p-4 text-center text-gray-500'>履歴がありません</li>"; return; }
+        snapshot.forEach(doc => {
+          const data = doc.data(), date = data.targetDate || "日付なし", count = data.cycleCount ? `第${data.cycleCount}回` : "回数なし";
+          const li = document.createElement("li"); li.className = "history-row p-4 hover:bg-gray-100 border-b border-gray-200 transition";
+          li.innerHTML = `<div class="flex items-center gap-4 overflow-hidden"><span class="font-bold text-gray-800 text-lg">${count}</span><span class="text-sm text-gray-500 font-mono">${date}</span></div>
+            <div class="flex items-center gap-2">
+              <button class="edit-history bg-yellow-100 text-yellow-700 px-3 py-1.5 rounded hover:bg-yellow-200 text-sm font-bold border border-yellow-300 transition">✏️ 編集</button>
+              <button class="duplicate-history bg-indigo-100 text-indigo-700 px-3 py-1.5 rounded hover:bg-indigo-200 text-sm font-bold border border-indigo-300 transition">📑 複製</button>
+              <button class="delete-history bg-red-100 text-red-600 px-3 py-1.5 rounded hover:bg-red-200 text-sm font-bold border border-red-300 transition">🗑 削除</button>
+            </div>`;
+          li.querySelector(".edit-history").onclick = () => { currentEditingHistoryId = doc.id; updateBoardUI(data); mainScreen.classList.remove("hidden"); historyScreen.classList.add("hidden"); enterHistoryMode(date); };
+          li.querySelector(".duplicate-history").onclick = () => duplicateHistoryToMain(data);
+          li.querySelector(".delete-history").onclick = () => { if(confirm("削除？")) db.collection("users").doc(user.uid).collection("history").doc(doc.id).delete().then(() => loadHistoryList()); };
+          historyListContainer.appendChild(li);
+        });
+      });
+    }
+
+    // --- 【修正済み】複製ロジック ---
+    async function duplicateHistoryToMain(data) {
+        if (!confirm("この内容で新しい回を開始（複製）しますか？")) return;
+        showLoading(true);
+        try {
+            const user = auth.currentUser;
+            // 1. 次の回数を計算
+            const historySnap = await db.collection("users").doc(user.uid).collection("history").get();
+            const nextCount = historySnap.size + 1;
+            
+            // 2. 新しいデータを作成（作成日を現在時刻に）
+            const newData = { 
+                goal: data.goal || goalText.textContent, 
+                cycleCount: nextCount, 
+                targetDate: getTodayStr(), 
+                tasks: data.tasks || [], 
+                solutions: data.solutions || [], 
+                actions: data.actions || [], 
+                createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+                updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+            };
+
+            // 3. メインボード（現在の作業場所）を更新
+            await db.collection("users").doc(user.uid).set(newData, { merge: true });
+
+            // 4. 【追加】履歴（データベース）にも即座に保存
+            await db.collection("users").doc(user.uid).collection("history").add(newData);
+
+            // 5. 画面更新
+            updateBoardUI(newData);
+            exitHistoryMode(); 
+            showMainScreen(false);
+            
+            // 6. 計画モード（編集画面）をONにする
+            if (togglePDCAMode) { togglePDCAMode.checked = true; togglePDCAMode.dispatchEvent(new Event('change')); }
+            
+            // 7. 履歴保存済みなので保存ボタンは一旦無効化（編集すれば有効になる）
+            resetDirty();
+
+            alert(`第${nextCount}回を開始しました。\n履歴にも保存されました。`);
+        } catch (e) { alert("複製保存失敗: " + e.message); } finally { showLoading(false); }
+    }
+
+    function enterHistoryMode(dateStr) { historyModeBar.classList.remove("hidden"); editingHistoryDate.textContent = dateStr; togglePDCAMode.checked = true; togglePDCAMode.dispatchEvent(new Event('change')); pdcaGrid.classList.add("history-mode-border"); saveNewHistoryBtn.style.display = "none"; historyActionBtns.classList.remove("hidden"); historyActionBtns.style.display = "flex"; }
+    function exitHistoryMode() { currentEditingHistoryId = null; historyModeBar.classList.add("hidden"); togglePDCAMode.checked = false; togglePDCAMode.dispatchEvent(new Event('change')); pdcaGrid.classList.remove("history-mode-border"); saveNewHistoryBtn.style.display = "block"; historyActionBtns.classList.add("hidden"); historyActionBtns.style.display = "none"; resetDirty(); }
+    if(exitHistoryModeBtn) exitHistoryModeBtn.onclick = () => { if(confirm("保存せず戻る？")) showMainScreen(true); };
+    if(saveNewHistoryBtn) saveNewHistoryBtn.onclick = () => { if(!confirm("保存する？")) return; showLoading(true); const d = { goal: goalText.textContent, cycleCount: currentCycleCount, targetDate: targetDateInput.value, tasks: getList(taskList), solutions: getList(solutionList), actions: getList(taskActionList), createdAt: firebase.firestore.FieldValue.serverTimestamp() }; db.collection("users").doc(auth.currentUser.uid).collection("history").add(d).then(() => { alert("保存完了"); exitHistoryMode(); resetDirty(); showLoading(false); }); };
+    if(updateHistoryBtn) updateHistoryBtn.onclick = () => { if(!confirm("上書き保存する？")) return; showLoading(true); db.collection("users").doc(auth.currentUser.uid).collection("history").doc(currentEditingHistoryId).update({ goal: goalText.textContent, cycleCount: currentCycleCount, targetDate: targetDateInput.value, tasks: getList(taskList), solutions: getList(solutionList), actions: getList(taskActionList) }).then(() => { alert("更新完了"); showLoading(false); }); };
+
+    async function exportAllData() {
+        const user = auth.currentUser; if(!confirm("出力する？")) return;
+        try {
+            const currentDoc = await db.collection("users").doc(user.uid).get(), historySnap = await db.collection("users").doc(user.uid).collection("history").orderBy("createdAt", "desc").get();
+            let text = `PDCA Export\nUser: ${user.displayName}\n\n`;
+            const fmt = (l, d) => `=== ${l} (第${d.cycleCount||1}回 ${d.targetDate||""}) ===\n目標: ${d.goal||""}\n[課題]\n${(d.tasks||[]).join('\n')}\n[解決策]\n${(d.solutions||[]).join('\n')}\n[タスク]\n${(d.actions||[]).join('\n')}\n\n`;
+            if (currentDoc.exists) text += fmt("現在", currentDoc.data());
+            historySnap.forEach(doc => text += fmt("履歴", doc.data()));
+            const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], {type:"text/plain"})); a.download = "pdca.txt"; a.click();
+        } catch(e) { alert("Error: " + e.message); }
+    }
+  </script>
+</body>
+</html>

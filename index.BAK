@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<link rel="icon" href="/favicon.ico" sizes="any">
+<title>KITA PDCA Board (復旧版)</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+.task-item { transition: all 0.25s ease; }
+.task-item.dragging { opacity: 0.4; }
+.control-btn { padding: 2px 6px; background-color: white; border: 1px solid #e5e7eb; border-radius: 4px; box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05); font-size: 0.8rem; cursor: pointer; }
+.control-btn:hover { background-color: #f3f4f6; }
+</style>
+</head>
+<body class="bg-gray-100 text-gray-900 min-h-screen">
+
+<div id="systemMessage" class="fixed top-0 left-0 w-full bg-red-600 text-white text-center text-sm p-1 hidden z-[100]"></div>
+
+<button id="debugBtn" class="fixed top-16 right-4 bg-green-600 text-white px-4 py-2 rounded shadow-lg z-[100] font-bold hidden">データ生存確認</button>
+
+<div id="authScreen" class="fixed inset-0 bg-blue-600 flex justify-center items-center text-white z-50">
+<div class="bg-white text-gray-800 w-80 p-6 rounded-2xl shadow-xl space-y-4">
+<h2 class="text-xl font-bold text-center">ログイン</h2>
+<p class="text-xs text-gray-500 text-center">※データが表示されない場合も、まずはログインしてください</p>
+<input id="authEmail" type="email" placeholder="メールアドレス" class="w-full border px-3 py-2 rounded" />
+<input id="authPassword" type="password" placeholder="パスワード" class="w-full border px-3 py-2 rounded" />
+<div id="authError" class="text-red-500 text-sm h-5"></div>
+<button id="loginBtn" class="w-full bg-blue-600 text-white py-2 rounded-xl">ログイン</button>
+<button id="registerBtn" class="w-full bg-gray-300 text-gray-800 py-2 rounded-xl">新規登録</button>
+</div>
+</div>
+
+<div id="registerModal" class="hidden fixed inset-0 bg-black bg-opacity-40 justify-center items-center z-50">
+<div class="bg-white p-6 rounded-xl shadow-xl w-80 space-y-4">
+<h2 class="text-lg font-bold text-center">新規登録</h2>
+<input id="regName" type="text" placeholder="ユーザー名" class="w-full border px-3 py-2 rounded" />
+<input id="regEmail" type="email" placeholder="メールアドレス" class="w-full border px-3 py-2 rounded" />
+<input id="regPassword" type="password" placeholder="パスワード" class="w-full border px-3 py-2 rounded" />
+<input id="regGoal" type="text" placeholder="目標（任意）" class="w-full border px-3 py-2 rounded" />
+<div id="regError" class="text-red-500 text-sm h-5"></div>
+<div class="flex justify-end gap-2">
+<button id="closeRegModal" class="px-3 py-1 bg-gray-300 rounded">キャンセル</button>
+<button id="submitRegister" class="px-3 py-1 bg-blue-600 text-white rounded">登録</button>
+</div>
+</div>
+</div>
+
+<button id="logoutBtn" class="hidden fixed top-3 right-3 bg-red-500 text-white px-3 py-1 rounded shadow z-50">ログアウト</button>
+
+<div id="goalHeader" class="hidden fixed top-0 left-0 w-full bg-blue-600 text-white py-3 shadow-lg z-40">
+<div class="max-w-6xl mx-auto flex flex-col items-center px-4 gap-1">
+<span class="font-semibold text-2xl text-center">
+<span id="userNameDisplay"></span>さんの目標：<span id="goalText">（未設定）</span>
+</span>
+<div class="flex gap-4 text-sm">
+<button id="editUserNameBtn" class="underline text-blue-100 hover:text-white">ユーザー名を変更</button>
+<button id="editGoalBtn" class="underline text-blue-100 hover:text-white">目標を編集</button>
+</div>
+</div>
+</div>
+
+<div id="goalModal" class="fixed inset-0 bg-black bg-opacity-40 hidden justify-center items-center z-50">
+<div class="bg-white p-6 rounded-xl shadow-xl w-80 space-y-4">
+<h2 class="text-lg font-bold">目標を編集</h2>
+<input id="goalInput" type="text" placeholder="目標を入力" class="w-full border px-3 py-2 rounded" />
+<input id="goalDeadlineInput" type="date" class="w-full border px-3 py-2 rounded" />
+<div class="flex justify-end gap-2">
+<button id="closeGoalModal" class="px-3 py-1 bg-gray-300 rounded">キャンセル</button>
+<button id="saveGoalModal" class="px-3 py-1 bg-blue-600 text-white rounded">保存</button>
+</div>
+</div>
+</div>
+
+<div id="userNameModal" class="fixed inset-0 bg-black bg-opacity-40 hidden justify-center items-center z-50">
+<div class="bg-white p-6 rounded-xl shadow-xl w-80 space-y-4">
+<h2 class="text-lg font-bold">ユーザー名を変更</h2>
+<input id="userNameInput" type="text" class="w-full border px-3 py-2 rounded" />
+<div id="userNameError" class="text-red-500 text-sm h-5"></div>
+<div class="flex justify-end gap-2">
+<button id="closeUserNameModal" class="px-3 py-1 bg-gray-300 rounded">キャンセル</button>
+<button id="saveUserNameModal" class="px-3 py-1 bg-blue-600 text-white rounded">保存</button>
+</div>
+</div>
+</div>
+
+<div id="mainContent" class="hidden pt-24 md:pt-20 px-2 md:px-0">
+<div class="max-w-6xl mx-auto grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-6">
+<div class="bg-white shadow-xl rounded-2xl p-6 space-y-4">
+<h2 class="text-xl font-bold text-center">課題</h2>
+<div class="flex gap-2">
+<input id="taskInput" type="text" placeholder="課題を入力" class="flex-1 px-3 py-2 border rounded-xl shadow-sm" />
+<button id="addBtn" class="px-3 py-2 bg-blue-600 text-white rounded-xl">追加</button>
+</div>
+<ul id="taskList" class="space-y-2"></ul>
+</div>
+<div class="bg-white shadow-xl rounded-2xl p-6 space-y-4">
+<h2 class="text-xl font-bold text-center">解決策</h2>
+<div class="flex gap-2">
+<input id="solutionInput" type="text" placeholder="解決策を入力" class="flex-1 px-3 py-2 border rounded-xl shadow-sm" />
+<button id="addSolutionBtn" class="px-3 py-2 bg-blue-600 text-white rounded-xl">追加</button>
+</div>
+<ul id="solutionList" class="space-y-2"></ul>
+</div>
+<div class="bg-white shadow-xl rounded-2xl p-6 space-y-4">
+<h2 class="text-xl font-bold text-center">タスク</h2>
+<div class="flex gap-2">
+<input id="taskActionInput" type="text" placeholder="タスクを入力" class="flex-1 px-3 py-2 border rounded-xl shadow-sm" />
+<button id="addTaskActionBtn" class="px-3 py-2 bg-blue-600 text-white rounded-xl">追加</button>
+</div>
+<ul id="taskActionList" class="space-y-2"></ul>
+</div>
+</div>
+</div>
+
+<div id="itemModal" class="fixed inset-0 bg-black bg-opacity-40 hidden justify-center items-center z-50">
+<div class="bg-white p-6 rounded-xl shadow-xl w-80 space-y-4">
+<h2 class="text-lg font-bold">項目を編集</h2>
+<input id="itemInput" type="text" class="w-full border px-3 py-2 rounded" />
+<div class="flex justify-end gap-2">
+<button id="closeItemModal" class="px-3 py-1 bg-gray-300 rounded">キャンセル</button>
+<button id="saveItemModal" class="px-3 py-1 bg-blue-600 text-white rounded">保存</button>
+</div>
+</div>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
+
+<script>
+// エラー監視
+window.onerror = function(msg, url, line) {
+  const div = document.getElementById('systemMessage');
+  div.textContent = "エラー発生: " + msg + " (行:" + line + ")";
+  div.classList.remove('hidden');
+  return false;
+};
+
+const firebaseConfig = {
+apiKey: "AIzaSyAFQSryaT2ZE6w4KT5hF6AJ1AaRKrCgeXs",
+authDomain: "kita-pdca.firebaseapp.com",
+projectId: "kita-pdca",
+storageBucket: "kita-pdca.firebasestorage.app",
+messagingSenderId: "1033612750220",
+appId: "1:1033612750220:web:0f0de4dff7e97e0a2cbaa9",
+measurementId: "G-KD7QRX4JDG"
+};
+
+firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth();
+const db = firebase.firestore();
+
+// DOM参照
+const authScreen = document.getElementById("authScreen");
+const mainContent = document.getElementById("mainContent");
+const goalHeader = document.getElementById("goalHeader");
+const logoutBtn = document.getElementById("logoutBtn");
+const debugBtn = document.getElementById("debugBtn");
+
+const loginBtn = document.getElementById("loginBtn");
+const registerBtn = document.getElementById("registerBtn");
+const authEmail = document.getElementById("authEmail");
+const authPassword = document.getElementById("authPassword");
+const authError = document.getElementById("authError");
+const registerModal = document.getElementById("registerModal");
+const closeRegModal = document.getElementById("closeRegModal");
+const submitRegister = document.getElementById("submitRegister");
+const regName = document.getElementById("regName");
+const regEmail = document.getElementById("regEmail");
+const regPassword = document.getElementById("regPassword");
+const regGoal = document.getElementById("regGoal");
+const regError = document.getElementById("regError");
+const goalText = document.getElementById("goalText");
+const editGoalBtn = document.getElementById("editGoalBtn");
+const goalModal = document.getElementById("goalModal");
+const goalInput = document.getElementById("goalInput");
+const goalDeadlineInput = document.getElementById("goalDeadlineInput");
+const closeGoalModal = document.getElementById("closeGoalModal");
+const saveGoalModal = document.getElementById("saveGoalModal");
+const userNameDisplay = document.getElementById("userNameDisplay");
+const editUserNameBtn = document.getElementById("editUserNameBtn");
+const userNameModal = document.getElementById("userNameModal");
+const userNameInput = document.getElementById("userNameInput");
+const closeUserNameModal = document.getElementById("closeUserNameModal");
+const saveUserNameModal = document.getElementById("saveUserNameModal");
+const userNameError = document.getElementById("userNameError");
+const itemModal = document.getElementById("itemModal");
+const itemInput = document.getElementById("itemInput");
+const closeItemModal = document.getElementById("closeItemModal");
+const saveItemModal = document.getElementById("saveItemModal");
+const addBtn = document.getElementById("addBtn");
+const taskInput = document.getElementById("taskInput");
+const taskList = document.getElementById("taskList");
+const addSolutionBtn = document.getElementById("addSolutionBtn");
+const solutionInput = document.getElementById("solutionInput");
+const solutionList = document.getElementById("solutionList");
+const addTaskActionBtn = document.getElementById("addTaskActionBtn");
+const taskActionInput = document.getElementById("taskActionInput");
+const taskActionList = document.getElementById("taskActionList");
+
+let editItemTarget = null;
+let draggingItem = null;
+
+function isValidEmail(email) { const re = /^[^\s@]+@[^\s@]+\.[^\s@]+$/; return re.test(email); }
+
+// データ生存確認ボタン
+debugBtn.onclick = function() {
+  const user = auth.currentUser;
+  if(!user) { alert("まずはログインしてください"); return; }
+  alert("データを問い合わせ中...");
+  db.collection("users").doc(user.uid).get().then((doc) => {
+    if (doc.exists) {
+      const d = doc.data();
+      const info = "データは見つかりました！\n\n" +
+                   "目標: " + d.goal + "\n" +
+                   "課題数: " + (d.tasks ? d.tasks.length : 0) + "\n" +
+                   "解決策数: " + (d.solutions ? d.solutions.length : 0) + "\n" +
+                   "タスク数: " + (d.actions ? d.actions.length : 0);
+      alert(info + "\n\n画面に表示されない場合は再読み込みしてください。");
+      loadFromCloud(user.uid); // 強制再描画
+    } else {
+      alert("データが見つかりません（新規ユーザー状態です）。");
+    }
+  }).catch((error) => {
+    alert("エラー: " + error.message);
+  });
+};
+
+function validateAuthInputs() {
+  const email = authEmail.value.trim();
+  const password = authPassword.value;
+  if (!email) { authError.textContent = "メールアドレスを入力してください"; return false; }
+  if (!isValidEmail(email)) { authError.textContent = "メール形式が不正です"; return false; }
+  if (!password) { authError.textContent = "パスワードを入力してください"; return false; }
+  authError.textContent = "";
+  return true;
+}
+
+loginBtn.onclick = function () {
+  if (!validateAuthInputs()) return;
+  auth.signInWithEmailAndPassword(authEmail.value.trim(), authPassword.value)
+  .catch(function (e) { authError.textContent = "ログイン失敗: " + e.message; });
+};
+
+registerBtn.onclick = function () {
+  regName.value = ""; regEmail.value = authEmail.value.trim(); regPassword.value = ""; regGoal.value = ""; regError.textContent = "";
+  registerModal.classList.remove("hidden");
+};
+closeRegModal.onclick = function () { registerModal.classList.add("hidden"); };
+
+submitRegister.onclick = function () {
+  const name = regName.value.trim();
+  const email = regEmail.value.trim();
+  const pass = regPassword.value;
+  const initGoal = regGoal.value.trim();
+  if (!name || !email || !pass) { regError.textContent = "全項目入力してください"; return; }
+  auth.createUserWithEmailAndPassword(email, pass).then(function (cred) {
+    return cred.user.updateProfile({ displayName: name }).then(function () {
+      if (initGoal) {
+        return db.collection("users").doc(cred.user.uid).set({
+          goal: initGoal, tasks: [], solutions: [], actions: []
+        });
+      }
+    });
+  }).then(function () {
+    registerModal.classList.add("hidden");
+  }).catch(function (e) {
+    regError.textContent = "登録失敗: " + e.message;
+  });
+};
+
+logoutBtn.onclick = function () { auth.signOut(); };
+
+auth.onAuthStateChanged(function (user) {
+  if (user) {
+    const username = user.displayName || (user.email ? user.email.split("@")[0] : "ユーザー");
+    userNameDisplay.textContent = username;
+    authScreen.classList.add("hidden");
+    mainContent.classList.remove("hidden");
+    goalHeader.classList.remove("hidden");
+    logoutBtn.classList.remove("hidden");
+    debugBtn.classList.remove("hidden"); // デバッグボタン表示
+    loadFromCloud(user.uid);
+  } else {
+    userNameDisplay.textContent = "";
+    authScreen.classList.remove("hidden");
+    mainContent.classList.add("hidden");
+    goalHeader.classList.add("hidden");
+    logoutBtn.classList.add("hidden");
+    debugBtn.classList.add("hidden");
+  }
+});
+
+function loadFromCloud(uid) {
+  db.collection("users").doc(uid).get().then(function (snap) {
+    if (!snap.exists) {
+      const dummy = {
+        goal: "PDCAを回す",
+        tasks: ["課題例1", "課題例2"],
+        solutions: ["解決策例1"],
+        actions: ["行動例1"]
+      };
+      goalText.textContent = dummy.goal;
+      restoreList(dummy.tasks, taskList);
+      restoreList(dummy.solutions, solutionList);
+      restoreList(dummy.actions, taskActionList);
+      // 初回は保存しない（ユーザーが何かするまで待つ）
+      return;
+    }
+    const data = snap.data();
+    goalText.textContent = data.goal || "（未設定）";
+    restoreList(data.tasks || [], taskList);
+    restoreList(data.solutions || [], solutionList);
+    restoreList(data.actions || [], taskActionList);
+  }).catch(function(e){ alert("データ読み込みエラー: " + e.message); });
+}
+
+function saveToCloud() {
+  const user = auth.currentUser;
+  if (!user) return;
+  // 画面が空っぽの状態での誤保存を防ぐ（簡易チェック）
+  // ただしユーザーが意図的に全削除した場合は除くが、今回は復旧優先
+  db.collection("users").doc(user.uid).set({
+    goal: goalText.textContent,
+    tasks: getList(taskList),
+    solutions: getList(solutionList),
+    actions: getList(taskActionList)
+  }).catch(e => console.error(e));
+}
+
+function getList(ul) {
+  return Array.from(ul.querySelectorAll("li .text")).map(function (el) { return el.textContent; });
+}
+
+function restoreList(arr, ul) {
+  ul.innerHTML = "";
+  arr.forEach(function (t) { ul.appendChild(createListItem(t)); });
+  enableListDnD(ul);
+}
+
+function createBtn(label, fn) {
+  const b = document.createElement("button");
+  b.textContent = label;
+  b.className = "control-btn";
+  b.onclick = fn;
+  return b;
+}
+
+function createListItem(text) {
+  const li = document.createElement("li");
+  li.className = "task-item bg-gray-100 p-4 rounded flex justify-between items-center";
+  li.draggable = true;
+
+  const span = document.createElement("span");
+  span.textContent = text;
+  span.className = "text";
+
+  const btns = document.createElement("div");
+  btns.className = "flex gap-1";
+
+  // 一番上
+  btns.appendChild(createBtn("⏫", function() { if(li.parentNode){ li.parentNode.prepend(li); saveToCloud(); } }));
+  // 一つ上
+  btns.appendChild(createBtn("▲", function() { if(li.previousElementSibling){ li.previousElementSibling.before(li); saveToCloud(); } }));
+  // 一つ下
+  btns.appendChild(createBtn("▼", function() { if(li.nextElementSibling){ li.nextElementSibling.after(li); saveToCloud(); } }));
+  // 一番下
+  btns.appendChild(createBtn("⏬", function() { if(li.parentNode){ li.parentNode.appendChild(li); saveToCloud(); } }));
+
+  btns.appendChild(createBtn("✏️", function() {
+    editItemTarget = span;
+    itemInput.value = span.textContent;
+    itemModal.classList.remove("hidden");
+  }));
+  btns.appendChild(createBtn("🗑", function() {
+    if(confirm("削除しますか？")){ li.remove(); saveToCloud(); }
+  }));
+
+  li.addEventListener("dragstart", function(e){ draggingItem = li; li.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; });
+  li.addEventListener("dragend", function(){ draggingItem = null; li.classList.remove("dragging"); saveToCloud(); });
+
+  li.appendChild(span);
+  li.appendChild(btns);
+  return li;
+}
+
+function enableListDnD(ul) {
+  ul.addEventListener("dragover", function(e){
+    e.preventDefault();
+    const afterElement = getDragAfterElement(ul, e.clientY);
+    if (!draggingItem) return;
+    if (afterElement == null) ul.appendChild(draggingItem);
+    else ul.insertBefore(draggingItem, afterElement);
+  });
+  ul.addEventListener("drop", function(e){ e.preventDefault(); saveToCloud(); });
+}
+
+function getDragAfterElement(container, y) {
+  const draggableElements = Array.from(container.querySelectorAll(".task-item:not(.dragging)"));
+  let closest = { offset: Number.NEGATIVE_INFINITY, element: null };
+  draggableElements.forEach(function(child) {
+    const box = child.getBoundingClientRect();
+    const offset = y - box.top - box.height / 2;
+    if (offset < 0 && offset > closest.offset) closest = { offset: offset, element: child };
+  });
+  return closest.element;
+}
+
+addBtn.onclick = function() { if(!taskInput.value)return; taskList.appendChild(createListItem(taskInput.value)); enableListDnD(taskList); taskInput.value=""; saveToCloud(); };
+addSolutionBtn.onclick = function() { if(!solutionInput.value)return; solutionList.appendChild(createListItem(solutionInput.value)); enableListDnD(solutionList); solutionInput.value=""; saveToCloud(); };
+addTaskActionBtn.onclick = function() { if(!taskActionInput.value)return; taskActionList.appendChild(createListItem(taskActionInput.value)); enableListDnD(taskActionList); taskActionInput.value=""; saveToCloud(); };
+
+editGoalBtn.onclick = function() {
+  const current = goalText.textContent.replace(/（期限：.+?）/, "");
+  goalInput.value = current === "（未設定）" ? "" : current;
+  goalDeadlineInput.value = "";
+  goalModal.classList.remove("hidden");
+};
+closeGoalModal.onclick = function(){ goalModal.classList.add("hidden"); };
+saveGoalModal.onclick = function(){
+  const base = goalInput.value.trim();
+  goalText.textContent = base || "（未設定）";
+  const d = goalDeadlineInput.value;
+  if(d) goalText.textContent += "（期限：" + d + "）";
+  goalModal.classList.add("hidden");
+  saveToCloud();
+};
+
+editUserNameBtn.onclick = function() {
+  const user = auth.currentUser;
+  userNameInput.value = (user && user.displayName) || "";
+  userNameModal.classList.remove("hidden");
+};
+closeUserNameModal.onclick = function(){ userNameModal.classList.add("hidden"); };
+saveUserNameModal.onclick = function(){
+  const newName = userNameInput.value.trim();
+  if(!newName)return;
+  const user = auth.currentUser;
+  if(user) user.updateProfile({displayName:newName}).then(function(){
+    userNameDisplay.textContent = newName;
+    userNameModal.classList.add("hidden");
+  });
+};
+closeItemModal.onclick = function(){ itemModal.classList.add("hidden"); };
+saveItemModal.onclick = function(){ if(editItemTarget){ editItemTarget.textContent = itemInput.value; } itemModal.classList.add("hidden"); saveToCloud(); };
+</script>
+</body>
+</html>
